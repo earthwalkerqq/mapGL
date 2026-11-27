@@ -206,6 +206,7 @@ void TileLoader::onReplyFinished(uint64_t key, QNetworkReply *reply)
         if (bytes.isEmpty()) {
             m_missing.insert(key);
         } else {
+            m_network_cache.insert(key, bytes, bytes.size());
             if (m_format.isEmpty()) {
                 m_format = mapGL::format::fromMimeType(
                     reply->header(QNetworkRequest::ContentTypeHeader).toByteArray());

@@ -13,6 +13,7 @@
 #include "mapGL.h"
 
 #include <QString>
+#include <QCache>
 
 class NetworkTileProvider
     : public TileProvider, private NetworkService

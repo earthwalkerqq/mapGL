@@ -74,6 +74,7 @@ void NetworkTileProvider::onReplyFinished(uint64_t key, QNetworkReply *reply)
         if (bytes.isEmpty()) {
             emit failedTile(key, QStringLiteral("HTTP %1: пустой ответ").arg(status));
         } else {
+            m_network_cache.insert(key, bytes, bytes.size());
             const QByteArray format = mapGL::format::fromMimeType(
                 reply->header(QNetworkRequest::ContentTypeHeader).toByteArray());
             emit readyTileRaster(mapGL::TileMeta{key, mapGL::RawTile{std::move(bytes), quality(), format}});

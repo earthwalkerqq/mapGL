@@ -12,6 +12,7 @@
 #include <QSet>
 #include "servermeta.h"
 #include "mapGL.h"
+#include "threadsafecache.h"
 
 class NetworkService
 {
@@ -25,6 +26,11 @@ protected:
         uint8_t z;
         uint32_t x, y;
         mapGL::math::parseKey(key, &z, &x, &y);
+
+        if (auto img = m_network_cache.get(key)) {
+            onReplyFinished(key, new CachedNetworkReply(std::move(*img)));
+            return;
+        }
 
         const QUrl requestUrl = QUrl(getReqUrlTarget(static_cast<int>(z), static_cast<int>(x), static_cast<int>(y)));
 
@@ -69,6 +75,7 @@ protected:
     QHash<uint64_t, QNetworkReply *> m_inFlight; // тайлы, которые уже ушли в сеть
     QSet<uint64_t> m_missing;   // 404 тайлы
 
+    ThreadSafeCache<uint64_t, QByteArray> m_network_cache{};
 private:
     QObject *m_context = nullptr;
 };

@@ -69,6 +69,7 @@ qt_add_qml_module(apptest_map
         lib/src/tilescheduler.cpp
         lib/src/tilestorage.cpp
         lib/src/vectortile.cpp
+        SOURCES lib/include/threadsafecache.h
 )
 
 target_include_directories(apptest_map PRIVATE
