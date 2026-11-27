@@ -18,11 +18,14 @@ namespace {
 class TextureCleanupJob : public QRunnable
 {
 public:
-    explicit TextureCleanupJob(QList<QSGTexture *> textures) : m_textures(std::move(textures)) {}
-    void run() override { qDeleteAll(m_textures); }
+    explicit TextureCleanupJob(std::vector<std::unique_ptr<QSGTexture>> &&textures)
+        : m_textures(std::move(textures)) {}
+    explicit TextureCleanupJob(std::unique_ptr<QSGTexture> &&texture)
+        {m_textures.push_back(std::move(texture));}
+    void run() override { m_textures.clear(); }
 
 private:
-    QList<QSGTexture *> m_textures;
+    std::vector<std::unique_ptr<QSGTexture>> m_textures;
 };
 
 } // namespace
@@ -50,11 +53,17 @@ void SGMapView::itemChange(ItemChange change, const ItemChangeData &value)
 
 void SGMapView::dropTextures()
 {
-    for (QHash<uint64_t, CachedTexture> &layer : m_textures) {
-        for (const CachedTexture &c : std::as_const(layer))
-            delete c.texture;
+    std::vector<std::unique_ptr<QSGTexture>> textures;
+    textures.reserve(m_textures.size());
+    for (auto &layer : m_textures) {
+        for (auto &[key, c] : layer) {
+            if (c.texture)
+                textures.push_back(std::move(c.texture));
+        }
         layer.clear();
     }
+    window()->scheduleRenderJob(new TextureCleanupJob(std::move(textures)),
+                                QQuickWindow::BeforeSynchronizingStage);
     m_textureBytes = 0;
 }
 
@@ -70,10 +79,13 @@ void SGMapView::invalidateSceneGraph()
 
 void SGMapView::releaseResources()
 {
-    QList<QSGTexture *> textures;
-    for (QHash<uint64_t, CachedTexture> &layer : m_textures) {
-        for (const CachedTexture &c : std::as_const(layer))
-            textures.append(c.texture);
+    std::vector<std::unique_ptr<QSGTexture>> textures;
+    textures.reserve(m_textures.size());
+    for (auto &layer : m_textures) {
+        for (auto &[key, c] : layer) {
+            if (c.texture)
+                textures.push_back(std::move(c.texture));
+        }
         layer.clear();
     }
     m_textureBytes = 0;
@@ -81,32 +93,32 @@ void SGMapView::releaseResources()
     m_tileRoot = nullptr;
     m_overlayRoot = nullptr;
     m_backgroundNode = nullptr;
-    if (!textures.isEmpty() && window())
+    if (!textures.empty() && window())
         window()->scheduleRenderJob(new TextureCleanupJob(std::move(textures)),
                                     QQuickWindow::BeforeSynchronizingStage);
 }
 
 QSGTexture *SGMapView::textureFor(int layer, uint64_t key)
 {
-    QHash<uint64_t, CachedTexture> &textures = m_textures[layer];
+    std::unordered_map<uint64_t, CachedTexture> &textures = m_textures[layer];
 
     quint32 version = 0;
     const bool inStore = tileImage(layer, key, nullptr, &version);
     const bool budgetLeft = m_uploadsThisFrame < kMaxUploadsPerFrame;
 
-    const auto it = textures.find(key);
+    auto it = textures.find(key);
     if (it != textures.end()) {
         /*
          * Текстура актуальна — отдаём. Если картинку уже вытеснили из ОЗУ
          * (!inStore) — тоже отдаём, что есть. Если пришла новая версия, а
          * лимит загрузок исчерпан — пока показываем старую.
          */
-        const bool outdated = inStore && it->version != version;
+        const bool outdated = inStore && it->second.version != version;
         if (!outdated || !budgetLeft) {
             if (outdated)
                 m_needMoreUploads = true;
-            it->lastFrame = m_frame;
-            return it->texture;
+            it->second.lastFrame = m_frame;
+            return it->second.texture.get();
         }
     }
 
@@ -130,7 +142,7 @@ QSGTexture *SGMapView::textureFor(int layer, uint64_t key)
     const QQuickWindow::CreateTextureOptions opts = img->hasAlphaChannel()
                                                         ? QQuickWindow::TextureHasAlphaChannel
                                                         : QQuickWindow::CreateTextureOptions();
-    QSGTexture *tex = window()->createTextureFromImage(*img, opts);
+    std::unique_ptr<QSGTexture> tex(window()->createTextureFromImage(*img, opts));
     if (!tex)
         return nullptr;
     tex->setFiltering(QSGTexture::Linear);
@@ -145,14 +157,16 @@ QSGTexture *SGMapView::textureFor(int layer, uint64_t key)
          * во время sync не меняются (главный поток стоит), значит при более
          * раннем обращении она тоже была бы признана устаревшей.
          */
-        delete it->texture;
-        m_textureBytes -= it->bytes;
-        *it = CachedTexture{tex, m_frame, bytes, version};
+        if (window())
+            window()->scheduleRenderJob(new TextureCleanupJob(std::move(it->second.texture)),
+                                        QQuickWindow::BeforeSynchronizingStage);
+        m_textureBytes -= it->second.bytes;
+        (it->second) = CachedTexture{std::move(tex), m_frame, bytes, version};
     } else {
-        textures.insert(key, CachedTexture{tex, m_frame, bytes, version});
+        textures.emplace(key, CachedTexture{std::move(tex), m_frame, bytes, version});
     }
     m_textureBytes += bytes;
-    return tex;
+    return textures[key].texture.get();
 }
 
 void SGMapView::evictTextures()
@@ -160,22 +174,32 @@ void SGMapView::evictTextures()
     if (m_textureBytes <= kMaxTextureBytes)
         return;
     // кандидаты — не показанные в этом кадре, самые старые первыми
-    std::vector<std::tuple<quint64, int, uint64_t>> old;
+    std::vector<std::tuple<int, uint64_t>> old;
     for (int layer = 0; layer < m_textures.size(); ++layer) {
-        const QHash<uint64_t, CachedTexture> &textures = m_textures[layer];
+        const std::unordered_map<uint64_t, CachedTexture> &textures = m_textures[layer];
         for (auto it = textures.cbegin(); it != textures.cend(); ++it) {
-            if (it->lastFrame != m_frame)
-                old.emplace_back(it->lastFrame, layer, it.key());
+            if (it->second.lastFrame != m_frame)
+                old.emplace_back(layer, it->first);
         }
     }
+    std::vector<std::unique_ptr<QSGTexture>> textures;
     std::sort(old.begin(), old.end());
-    for (const auto &[lastFrame, layer, key] : old) {
+    for (const auto &[layer, key] : old) {
         if (m_textureBytes <= kMaxTextureBytes)
             break;
-        const CachedTexture c = m_textures[layer].take(key);
-        delete c.texture;
-        m_textureBytes -= c.bytes;
+
+        auto &map = m_textures[layer];
+        auto it = map.find(key);
+        if (it != map.end()) {
+            if (it->second.texture)
+                textures.push_back(std::move(it->second.texture));
+            m_textureBytes -= it->second.bytes;
+            map.erase(it);
+        }
     }
+    if (!textures.empty() && window())
+        window()->scheduleRenderJob(new TextureCleanupJob(std::move(textures)),
+                                    QQuickWindow::BeforeSynchronizingStage);
 }
 
 QSGNode *SGMapView::updatePaintNode(QSGNode *oldNode, UpdatePaintNodeData *)

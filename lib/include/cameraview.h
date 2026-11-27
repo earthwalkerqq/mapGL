@@ -19,7 +19,6 @@
 #include <cstdint>
 #include <vector>
 
-// constexpr, а не inline constexpr: inline-переменные — C++17, а собираем и старым компилятором
 constexpr double kTileSize = 256.0;
 constexpr double kMinZoom = 0.0;
 constexpr double kMaxZoom = 18.0;

@@ -10,6 +10,7 @@
 #include <vector>
 #include <QSGSimpleRectNode>
 #include "cameraview.h"
+#include <QSGTexture>
 
 class QSGSimpleRectNode;
 class QSGSimpleTextureNode;
@@ -89,7 +90,7 @@ private:
      * Сперва пытается найти ключ в кэше, а зетем
      * вызывает tileImage
      */
-    QSGTexture *textureFor(int layer, uint64_t key);
+    QSGTexture* textureFor(int layer, uint64_t key);
     // кэш текстур больше лимита — удалить давно не показанные
     void evictTextures();
     // граф сцены пересоздаётся (потеря контекста графики): всё наше уже недействительно
@@ -106,7 +107,7 @@ private:
 
     struct CachedTexture
     {
-        QSGTexture *texture = nullptr;
+        std::unique_ptr<QSGTexture> texture;
         quint64 lastFrame = 0;          // в каком кадре показывалась — для LRU
         qint64 bytes = 0;               // ширина × высота × 4
         quint32 version = 0;            // версия картинки, из которой сделана текстура
@@ -125,7 +126,9 @@ private:
     static constexpr int kMaxUploadsPerFrame = 8;
 
     // всё ниже — только из потока рендера
-    QVector<QHash<uint64_t, CachedTexture>> m_textures;
+    // QVector/QList введет подсчет ссылок и при релокации
+    // инстанцирует метод copyAppend - в unique_ptr нет конструктора копирования
+    std::vector<std::unordered_map<uint64_t, CachedTexture>> m_textures;
     qint64 m_textureBytes = 0;
     QSGNode *m_tileRoot = nullptr;      // контейнер узлов тайлов
     QSGNode *m_overlayRoot = nullptr;

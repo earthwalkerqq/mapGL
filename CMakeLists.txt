@@ -76,10 +76,6 @@ target_include_directories(apptest_map PRIVATE
     ${CMAKE_CURRENT_SOURCE_DIR}/lib/include
 )
 
-
-# Qt for iOS sets MACOSX_BUNDLE_GUI_IDENTIFIER automatically since Qt 6.1.
-# If you are developing for iOS or macOS you should consider setting an
-# explicit, fixed bundle identifier manually though.
 set_target_properties(apptest_map PROPERTIES
 #    MACOSX_BUNDLE_GUI_IDENTIFIER com.example.apptest_map
     MACOSX_BUNDLE_BUNDLE_VERSION ${PROJECT_VERSION}
@@ -90,8 +86,8 @@ set_target_properties(apptest_map PROPERTIES
 
 # локальная сборка
 target_compile_definitions(apptest_map
-    PRIVATE MAPGL_DATA_DIR="/Users/husen/Documents/test_map/materials"
-    PRIVATE MAPGL_SOURCE_DIR="/Users/husen/Documents/test_map/materials"
+    PRIVATE MAPGL_DATA_DIR="/Users/husen/Documents/develop/mapGL/materials"
+    PRIVATE MAPGL_SOURCE_DIR="/Users/husen/Documents/develop/mapGL/materials"
 )
 
 # для сборки на деплой
