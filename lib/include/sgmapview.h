@@ -9,8 +9,12 @@
 #include <QQuickItem>
 #include <vector>
 #include <QSGSimpleRectNode>
-#include "cameraview.h"
 #include <QSGTexture>
+#include <memory>
+#include <unordered_map>
+
+#include "cameraview.h"
+
 
 class QSGSimpleRectNode;
 class QSGSimpleTextureNode;

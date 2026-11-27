@@ -174,22 +174,30 @@ void SGMapView::evictTextures()
     if (m_textureBytes <= kMaxTextureBytes)
         return;
     // кандидаты — не показанные в этом кадре, самые старые первыми
-    std::vector<std::tuple<int, uint64_t>> old;
+    struct tileCandidate {
+        quint64 lastFrame;
+        int layer;
+        uint64_t key;
+    };
+    std::vector<tileCandidate> old;
+    old.reserve(m_textures.size());
     for (int layer = 0; layer < m_textures.size(); ++layer) {
         const std::unordered_map<uint64_t, CachedTexture> &textures = m_textures[layer];
         for (auto it = textures.cbegin(); it != textures.cend(); ++it) {
             if (it->second.lastFrame != m_frame)
-                old.emplace_back(layer, it->first);
+                old.push_back({it->second.lastFrame, layer, it->first});
         }
     }
     std::vector<std::unique_ptr<QSGTexture>> textures;
-    std::sort(old.begin(), old.end());
-    for (const auto &[layer, key] : old) {
+    std::sort(old.begin(), old.end(), [](const tileCandidate &a, const tileCandidate &b){
+        return a.lastFrame < b.lastFrame;
+    });
+    for (const tileCandidate &c : old) {
         if (m_textureBytes <= kMaxTextureBytes)
             break;
 
-        auto &map = m_textures[layer];
-        auto it = map.find(key);
+        auto &map = m_textures[c.layer];
+        auto it = map.find(c.key);
         if (it != map.end()) {
             if (it->second.texture)
                 textures.push_back(std::move(it->second.texture));
