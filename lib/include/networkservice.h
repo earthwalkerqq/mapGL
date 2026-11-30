@@ -28,7 +28,9 @@ protected:
         mapGL::math::parseKey(key, &z, &x, &y);
 
         if (auto img = m_network_cache.get(key)) {
-            onReplyFinished(key, new CachedNetworkReply(std::move(*img)));
+            QMetaObject::invokeMethod(m_context, [this, key, img]() {
+                onReplyFinished(key, new CachedNetworkReply(std::move(*img)));
+            }, Qt::QueuedConnection);
             return;
         }
 

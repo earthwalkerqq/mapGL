@@ -54,9 +54,7 @@ public:
     explicit CachedNetworkReply(QByteArray data, QObject *parent = nullptr)
         : QNetworkReply(parent), m_buffer(new QBuffer(this))
     {
-        setOperation(QNetworkAccessManager::GetOperation);
-        setError(NoError, QString());
-        setFinished(true);
+        setAttribute(QNetworkRequest::HttpStatusCodeAttribute, 200);
         m_buffer->setData(std::move(data));
         m_buffer->open(QIODevice::ReadOnly);
         open(QIODevice::ReadOnly);
